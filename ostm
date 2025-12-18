@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+
+import os
+import sys
+import signal
+import pyatspi
+import subprocess
+import configparser
+
+PID_FILE = "/tmp/orca-sound-themes-manager.pid"
+if os.path.exists(PID_FILE):
+    with open(PID_FILE, "r") as f:
+        pid = int(f.read())
+        try:
+            os.kill(pid, signal.SIGTERM)
+            os.remove(PID_FILE)
+            sys.exit(0)
+        except  ProcessLookupError:
+                os.remove(PID_FILE)
+
+with open(PID_FILE, "w") as f:
+    f.write(str(os.getpid()))
+
+config = configparser.ConfigParser()
+config.read("ostm.conf")
+
+play_cmd = config.get("general", "play_cmd", fallback="aplay")
+debug = config.getboolean("general", "debug", fallback=False)
+cached_event = None
+
+def log(msg):
+    if debug == False:
+        return
+    print(msg)
+
+def processFocus(role):
+    log(role)
+    sound = config.get("sounds", role.replace(" ", "_"), fallback=None)
+    if sound == None:
+        log(f"No sound found for {role}")
+        return
+    subprocess.Popen([play_cmd, sound])
+
+# Слушатель события изменения фокуса
+def on_focus_changed(event):
+    global cached_event
+    if cached_event != None and event == cached_event:
+        return
+    cached_event = event
+    try:
+        source = event.source
+        log(str(source))
+        role = source.getRoleName()
+        processFocus(role)
+    except Exception as e:
+        log(str(e))
+    log(str(event))
+
+reg = pyatspi.Registry
+reg.registerEventListener(
+    on_focus_changed,
+    "object:state-changed:focused"
+)
+reg.start()
